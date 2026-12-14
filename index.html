@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -34,7 +35,7 @@
     <h1>MICSTE - SCANNER QR</h1>
     <p>Autorise l'accès à la caméra, puis place le QR code devant l'objectif.</p>
     <div id="reader"></div>
-    <div id="message">Initialisation du scanner...</div>
+    <div id="message">Ouverture automatique de la caméra...</div>
     <button id="startButton" onclick="demarrerScanner()">OUVRIR LA CAMÉRA</button>
     <button class="secondary" onclick="fermerScanner()">ANNULER</button>
   </main>
@@ -42,10 +43,13 @@
   <script>
     var scanner = null;
     var lectureEnCours = false;
+    var initialisationEnCours = false;
 
     async function demarrerScanner() {
       var message = document.getElementById("message");
       var bouton = document.getElementById("startButton");
+
+      if (initialisationEnCours || scanner) return;
 
       if (!window.isSecureContext || !navigator.mediaDevices ||
           !navigator.mediaDevices.getUserMedia) {
@@ -58,8 +62,10 @@
         return;
       }
 
+      initialisationEnCours = true;
       bouton.disabled = true;
       message.textContent = "Demande d'accès à la caméra...";
+
       scanner = new Html5Qrcode("reader");
 
       try {
@@ -93,37 +99,57 @@
           },
           function() {}
         );
+
         message.textContent = "Caméra ouverte. Présente le QR code.";
+
       } catch (e) {
-        bouton.disabled = false;
         var detail = e && e.message ? e.message : String(e);
+
+        await arreterScanner();
+
         if (/permission|notallowed|denied/i.test(detail)) {
           message.textContent = "Accès caméra refusé. Autorise la caméra pour ce site dans les réglages du navigateur.";
         } else {
           message.textContent = "Impossible d'ouvrir la caméra : " + detail;
         }
-        await arreterScanner();
+
+        bouton.disabled = false;
+
+      } finally {
+        initialisationEnCours = false;
       }
     }
 
     async function arreterScanner() {
       if (!scanner) return;
+
       var ancien = scanner;
       scanner = null;
+
       try {
         if (ancien.isScanning) await ancien.stop();
       } catch (e) {}
+
       try {
         await ancien.clear();
       } catch (e) {}
     }
 
     function fermerScanner() {
-      arreterScanner().then(function() { window.close(); });
+      arreterScanner().then(function() {
+        window.close();
+      });
     }
 
     window.addEventListener("pagehide", function() {
       arreterScanner();
+    });
+
+    // Démarrage automatique à l'ouverture de la page
+    window.addEventListener("load", function() {
+      setTimeout(function() {
+        demarrerScanner();
+      }, 500);
     });
   </script>
 </body>
