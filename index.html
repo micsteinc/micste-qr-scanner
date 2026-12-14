@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#8e1c2d">
+  <title>Micste - Scanner QR</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px; font-family: Arial, sans-serif;
+      background: #f3f4f6; color: #333; text-align: center;
+    }
+    main {
+      max-width: 480px; margin: 25px auto; padding: 22px;
+      background: white; border-radius: 12px;
+      box-shadow: 0 2px 12px rgba(0,0,0,.10);
+    }
+    h1 { color: #8e1c2d; font-size: 23px; }
+    p { line-height: 1.5; }
+    #reader { width: 100%; margin: 18px auto; }
+    #message { min-height: 48px; color: #8e1c2d; font-weight: bold; }
+    button {
+      width: 100%; padding: 14px; margin-top: 10px; border: 0;
+      border-radius: 7px; background: #8e1c2d; color: white;
+      font-size: 15px; font-weight: bold;
+    }
+    button.secondary { background: #555; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>MICSTE - SCANNER QR</h1>
+    <p>Autorise l'accès à la caméra, puis place le QR code devant l'objectif.</p>
+    <div id="reader"></div>
+    <div id="message">Initialisation du scanner...</div>
+    <button id="startButton" onclick="demarrerScanner()">OUVRIR LA CAMÉRA</button>
+    <button class="secondary" onclick="fermerScanner()">ANNULER</button>
+  </main>
+
+  <script>
+    var scanner = null;
+    var lectureEnCours = false;
+
+    async function demarrerScanner() {
+      var message = document.getElementById("message");
+      var bouton = document.getElementById("startButton");
+
+      if (!window.isSecureContext || !navigator.mediaDevices ||
+          !navigator.mediaDevices.getUserMedia) {
+        message.textContent = "La caméra nécessite une page HTTPS ouverte directement dans le navigateur.";
+        return;
+      }
+
+      if (typeof Html5Qrcode === "undefined") {
+        message.textContent = "Le module QR n'est pas chargé. Vérifie la connexion Internet.";
+        return;
+      }
+
+      bouton.disabled = true;
+      message.textContent = "Demande d'accès à la caméra...";
+      scanner = new Html5Qrcode("reader");
+
+      try {
+        await scanner.start(
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: function(w, h) {
+              var size = Math.min(Math.floor(Math.min(w, h) * 0.75), 300);
+              return { width: size, height: size };
+            },
+            aspectRatio: 1
+          },
+          async function(code) {
+            if (lectureEnCours) return;
+            lectureEnCours = true;
+            message.textContent = "QR code lu : " + code;
+            await arreterScanner();
+
+            if (window.opener && !window.opener.closed) {
+              window.opener.postMessage({
+                type: "MICSTE_QR_RESULT",
+                value: code
+              }, "*");
+              message.textContent = "Code transmis à Micste. Tu peux revenir à l'application.";
+              setTimeout(function() { window.close(); }, 700);
+            } else {
+              message.textContent = "Application Micste introuvable. Ferme cette page et relance le scan depuis Micste.";
+              bouton.disabled = false;
+            }
+          },
+          function() {}
+        );
+        message.textContent = "Caméra ouverte. Présente le QR code.";
+      } catch (e) {
+        bouton.disabled = false;
+        var detail = e && e.message ? e.message : String(e);
+        if (/permission|notallowed|denied/i.test(detail)) {
+          message.textContent = "Accès caméra refusé. Autorise la caméra pour ce site dans les réglages du navigateur.";
+        } else {
+          message.textContent = "Impossible d'ouvrir la caméra : " + detail;
+        }
+        await arreterScanner();
+      }
+    }
+
+    async function arreterScanner() {
+      if (!scanner) return;
+      var ancien = scanner;
+      scanner = null;
+      try {
+        if (ancien.isScanning) await ancien.stop();
+      } catch (e) {}
+      try {
+        await ancien.clear();
+      } catch (e) {}
+    }
+
+    function fermerScanner() {
+      arreterScanner().then(function() { window.close(); });
+    }
+
+    window.addEventListener("pagehide", function() {
+      arreterScanner();
+    });
+  </script>
+</body>
+</html>
